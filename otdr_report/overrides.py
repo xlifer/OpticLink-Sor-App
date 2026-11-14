@@ -15,11 +15,11 @@ from pathlib import Path
 from .jsonstore import load_dict
 from .sor import SorFile
 
-KINDS = ("connector", "splice")
+KINDS = ("connector", "splice", "end")
 
 
 def valid_kind(kind) -> bool:
-    """connector / splice / splitter:N (N = 2, 4, … 128)."""
+    """connector / splice / end / splitter:N (N = 2, 4, … 128)."""
     if kind in KINDS:
         return True
     if isinstance(kind, str) and kind.startswith("splitter:"):
@@ -72,16 +72,24 @@ class OverrideStore:
 
     def apply(self, sor: SorFile) -> SorFile:
         """Περνά τις αποθηκευμένες διορθώσεις στα ενδιάμεσα συμβάντα της μέτρησης."""
+        last = sor.events[-1] if len(sor.events) > 1 else None
+        had_end = any(e.override == "end" for e in sor.events)
         for e in sor.events:
             kind = self.get(sor.digest, e.distance_km) if sor.digest else None
             # μόνο ενδιάμεσα συμβάντα· και μόνο αν διαφέρει από αυτό που έγραψε το όργανο
             # splitter μόνο σε live μέτρηση (1625/1650)
             if kind and kind.startswith("splitter:") and not sor.is_live:
                 kind = None
-            if kind and e.role == "event" and kind != ("connector" if e.raw_reflective else "splice"):
+            editable = e.role == "event" or e.override == "end"
+            if kind == "end":
+                # «τέλος ίνας» μόνο στο τελευταίο συμβάν, όταν το όργανο δεν το έγραψε ως τέλος
+                e.override = "end" if editable and e is last and not e.is_end else None
+            elif kind and editable and kind != ("connector" if e.raw_reflective else "splice"):
                 e.override = kind
             else:
                 e.override = None
+        if had_end or any(e.override == "end" for e in sor.events):
+            sor.apply_launch(sor.launch_km)             # το (E) δεν μετράει απώλεια: νέα αθροιστικά
         return sor
 
 
@@ -105,11 +113,13 @@ def toggle_event(sors: list[SorFile], event_distance_km: float, kind: str | None
     for sor in sors:
         if kind and kind.startswith("splitter:") and not sor.is_live:
             continue                    # οι splitters υπάρχουν μόνο στις live μετρήσεις (1625/1650)
-        candidates = [e for e in sor.events if e.role == "event"
+        candidates = [e for e in sor.events if (e.role == "event" or e.override == "end")
                       and abs(e.distance_km - event_distance_km) <= max(tolerance_km, 3 * sor.resolution_km)]
         if not candidates:
             continue
         e = min(candidates, key=lambda e: abs(e.distance_km - event_distance_km))
+        if kind == "end" and e is not sor.events[-1]:
+            continue                    # «τέλος ίνας» μόνο στο τελευταίο συμβάν
         natural = "connector" if e.raw_reflective else "splice"
         STORE.set(sor.digest, e.distance_km, None if kind == natural else kind)
         changed += 1

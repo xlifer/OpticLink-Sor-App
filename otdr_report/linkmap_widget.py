@@ -27,7 +27,7 @@ class LinkMapWidget(QWidget):
 
     refreshRequested = Signal()                     # δεξί κλικ → «Ανανέωση μέτρησης»
     eventSelected = Signal(int)                     # αριστερό κλικ σε συμβάν → αριθμός συμβάντος στο .sor
-    typeChangeRequested = Signal(float, object)     # (απόσταση συμβάντος km από το OTDR, "connector"/"splice"/None)
+    typeChangeRequested = Signal(float, object)     # (απόσταση συμβάντος km από το OTDR, "connector"/"splice"/"end"/None)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -198,15 +198,18 @@ class LinkMapWidget(QWidget):
     def contextMenuEvent(self, ev):
         """Δεξί κλικ: αλλαγή τύπου (πάνω σε ενδιάμεσο συμβάν) και «Ανανέωση μέτρησης»."""
         hit = self._hit(QPointF(ev.pos()))
-        menu = self.build_menu(hit[1] if hit and hit[1].role == "event" else None)
+        menu = self.build_menu(hit[1] if hit and (hit[1].role == "event" or hit[1].override == "end") else None)
         menu.exec(ev.globalPos())
 
     def build_menu(self, e: Event | None) -> QMenu:
         menu = QMenu(self)
         if e is not None:
             ratio = e.splitter_ratio
-            a_con = QAction("Connector (ανακλαστικό)", menu, checkable=True, checked=not ratio and e.reflective)
-            a_spl = QAction("Κόλληση (μη ανακλαστικό)", menu, checkable=True, checked=not ratio and not e.reflective)
+            is_end = e.override == "end"
+            a_con = QAction("Connector (ανακλαστικό)", menu, checkable=True,
+                            checked=not ratio and not is_end and e.reflective)
+            a_spl = QAction("Κόλληση (μη ανακλαστικό)", menu, checkable=True,
+                            checked=not ratio and not is_end and not e.reflective)
             a_con.triggered.connect(lambda: self.typeChangeRequested.emit(e.distance_km, "connector"))
             a_spl.triggered.connect(lambda: self.typeChangeRequested.emit(e.distance_km, "splice"))
             menu.addAction(a_con)
@@ -217,6 +220,11 @@ class LinkMapWidget(QWidget):
                     a = QAction(f"Splitter 1:{n}", sub, checkable=True, checked=ratio == n)
                     a.triggered.connect(lambda _c=False, n=n: self.typeChangeRequested.emit(e.distance_km, f"splitter:{n}"))
                     sub.addAction(a)
+            if self.sor is not None and self.sor.events and e is self.sor.events[-1]:
+                # το τελευταίο συμβάν φαίνεται μερικές φορές σαν κόλληση ενώ είναι το τέλος της ίνας
+                a_end = QAction("Τέλος ίνας (End)", menu, checkable=True, checked=is_end)
+                a_end.triggered.connect(lambda: self.typeChangeRequested.emit(e.distance_km, "end"))
+                menu.addAction(a_end)
             if e.override:
                 natural = "Connector" if e.raw_reflective else "Κόλληση"
                 menu.addAction(f"Επαναφορά όπως το όργανο ({natural})",

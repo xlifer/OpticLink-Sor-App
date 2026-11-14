@@ -1487,7 +1487,7 @@ class MainWindow(QMainWindow):
         self._refresh()                                 # νέα PASS/FAIL σε πίνακα και λίστα καλωδίων
         if 0 <= tab < self.events_tabs.count():
             self.events_tabs.setCurrentIndex(tab)
-        what = {"connector": "Connector", "splice": "Κόλληση", None: "όπως το όργανο"}.get(
+        what = {"connector": "Connector", "splice": "Κόλληση", "end": "Τέλος ίνας (End)", None: "όπως το όργανο"}.get(
             kind, f"Splitter 1:{str(kind).split(':')[-1]}")
         self.statusBar().showMessage(f"Το συμβάν ορίστηκε: {what}. Ισχύει και στο PDF.", 8000)
 

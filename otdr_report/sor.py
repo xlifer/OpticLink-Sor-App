@@ -84,7 +84,8 @@ class Event:
     segment_cum: float | None = None  # αθροιστική απώλεια στο τέλος του τμήματος
     cumulative_loss: float | None = None  # αθροιστική απώλεια μετά το συμβάν (None μέσα στο launch)
     role: str = "event"               # origin | launch | start | event | end
-    # Διόρθωση χρήστη από το Link map: "connector", "splice" ή "splitter:N" (π.χ. "splitter:8" = 1:8)
+    # Διόρθωση χρήστη από το Link map: "connector", "splice", "splitter:N" (π.χ. "splitter:8" = 1:8)
+    # ή "end" (το τελευταίο συμβάν είναι το τέλος της ίνας, όχι κόλληση)
     # (None = όπως το έγραψε το όργανο)
     override: str | None = None
 
@@ -191,7 +192,7 @@ class SorFile:
             cum += e.slope * overlap
             e.segment_cum = cum if i and e.distance_km > launch + eps else None
             e.rel_km = e.distance_km - launch
-            if e.is_end and i:
+            if (e.is_end or e.override == "end") and i:
                 e.role = "end"
             elif i == start:
                 e.role = "start" if launch else "origin"
