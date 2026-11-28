@@ -1400,7 +1400,7 @@ class MainWindow(QMainWindow):
             dead = (f'   <b style="color:{theme.color("fail")}">ΝΕΚΡΗ ΙΝΑ: δεν βρέθηκε ίνα μετά το launch cable</b>'
                     if th.enabled and is_dead_fiber(s) else "")
             info = QLabel(dead + f"   {s.path.name}   ·   {launch_txt}Μήκος {units.fmt(s.length_km)} {units.name}   ·   "
-                          f"Απώλεια {s.total_loss or 0:.3f} dB   ·   {att} dB/km   ·   Παλμός {s.pulse_width_ns} ns")
+                          f"Απώλεια {s.total_loss or 0:.3f} dB   ·   {att} dB/km   ·   Παλμός {s.pulse_width_ns or '–'} ns")
             info.setStyleSheet("padding:4px")
             box = QWidget()
             bl = QVBoxLayout(box)

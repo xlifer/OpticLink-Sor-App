@@ -65,7 +65,11 @@ TEXT = {
         "machine": "Στοιχεία οργάνου", "module": "Μοντέλο", "serial": "Αρ. σειράς",
         "config": "Ρυθμίσεις μέτρησης", "test_wave": "Μήκος κύματος (nm)", "pw": "Παλμός (ns)",
         "distance": "Απόσταση (km)", "test_time": "Χρόνος μέτρησης (s)", "resolution": "Ανάλυση (m)",
-        "scatter": "Σκέδαση (dB)", "start_loc": "Αρχή", "end_loc": "Τέλος", "location": "Τοποθεσία",
+        "scatter": "Σκέδαση (dB)", "refraction": "Δείκτης διάθλασης", "scatter_coef": "Συντελεστής σκέδασης (dB)",
+        "splitter_no": ["1ος splitter", "2ος splitter", "3ος splitter", "4ος splitter"],
+        "overview": "Σύνοψη", "total_length": "Συνολικό μήκος", "cum_loss": "Αθροιστική απώλεια (dB)",
+        "orl_db": "ORL (dB)",
+        "start_loc": "Αρχή", "end_loc": "Τέλος", "location": "Τοποθεσία",
         "continued": "συνέχεια",
         "cable_id": "Cable ID", "fiber_id": "Fiber ID", "measurement": "Μέτρηση",
     },
@@ -92,7 +96,11 @@ TEXT = {
         "machine": "Machine Information", "module": "Module", "serial": "Serial No.",
         "config": "Configuration of Test", "test_wave": "Test Wave (nm)", "pw": "PW (ns)",
         "distance": "Distance (km)", "test_time": "Test Time (s)", "resolution": "Resolution (m)",
-        "scatter": "Backscatter (dB)", "start_loc": "Start Location", "end_loc": "End Location",
+        "scatter": "Backscatter (dB)", "refraction": "Refraction", "scatter_coef": "Scattering Coefficient (dB)",
+        "splitter_no": ["First splitter", "Second splitter", "Third splitter", "Fourth splitter"],
+        "overview": "Overview", "total_length": "Total Length", "cum_loss": "Cumulation Loss (dB)",
+        "orl_db": "ORL (dB)",
+        "start_loc": "Start Location", "end_loc": "End Location",
         "continued": "continued",
         "location": "Location", "cable_id": "Cable ID", "fiber_id": "Fiber ID", "measurement": "Measurement",
     },
@@ -810,15 +818,32 @@ class ReportBuilder:
                                spaceAfter=1))
 
         # 2–3. Ρυθμίσεις μέτρησης (1310 αριστερά, 1550 δεξιά) και αρχή / τέλος ζεύξης
-        cfg_rows = [(t["test_wave"], "wl"), (t["pw"], "pw"), (t["distance"], "dist"), (t["test_time"], "tt"),
-                    (t["ior"], "ior"), (t["resolution"], "res")]
+        # Live (1625/1650): όπως στο όργανο, μόνο ρυθμίσεις (μήκος κύματος, διάθλαση, σκέδαση, splitters).
+        # Το όργανο δεν γράφει παλμό σε live μέτρηση και στο πεδίο «Distance» βάζει στοιχείο της μέτρησης,
+        # όχι ρύθμιση· το μήκος, η απώλεια και το ORL μπαίνουν στη «Σύνοψη» κάτω από τη «Μέτρηση».
+        live = bool(wls) and all(is_live_wavelength(w) for w in wls)
+        if live:
+            n_split = max((len([e for e in x.events if e.splitter_ratio]) for x in present), default=0)
+            names = t["splitter_no"]
+            cfg_rows = [(t["test_wave"], "wl"), (t["refraction"], "ior"), (t["scatter_coef"], "sc"),
+                        (t["resolution"], "res")]
+            cfg_rows += [(names[k] if k < len(names) else f"Splitter {k + 1}", f"sp{k}") for k in range(n_split)]
+        else:
+            cfg_rows = [(t["test_wave"], "wl"), (t["pw"], "pw"), (t["distance"], "dist"), (t["test_time"], "tt"),
+                        (t["ior"], "ior"), (t["resolution"], "res")]
 
         def cfg(x, key):
             if x is None:
                 return t["missing"] if key == "wl" else "–"
-            return {"wl": str(x.wavelength), "pw": str(x.pulse_width_ns),
+            if key.startswith("sp"):
+                ratios = [e.splitter_ratio for e in x.events if e.splitter_ratio]
+                k = int(key[2:])
+                return f"1:{ratios[k]}" if k < len(ratios) else "–"
+            return {"wl": str(x.wavelength), "pw": str(x.pulse_width_ns) if x.pulse_width_ns else "–",
                     "dist": f"{x.test_range_km:g}" if x.test_range_km else "–",
-                    "tt": str(x.test_time_s) if x.test_time_s else "–", "ior": f"{x.ior:.4f}",
+                    "tt": str(x.test_time_s) if x.test_time_s else "–",
+                    "ior": f"{x.ior:.5f}" if live else f"{x.ior:.4f}",
+                    "sc": f"{x.backscatter_db:.1f}" if x.backscatter_db else "–",
                     "res": f"{x.resolution_km * 1000:.3f}" if x.resolution_km else "–"}[key]
 
         loc = ref
@@ -865,6 +890,13 @@ class ReportBuilder:
         widths = [11 * mm, 52 * mm, 24 * mm, 14 * mm, 17 * mm, 16 * mm, 13 * mm, 15 * mm, 24 * mm]
         body.append(self._table(rows, widths, result_col=8, font_size=7 if not compact else 6.5,
                                 pad=1.6 if not compact else 1.0))
+        if live and present:
+            # Σύνοψη (όπως το «Overview» του οργάνου): αποτελέσματα της μέτρησης, χωριστά από τις ρυθμίσεις
+            body.append(sec(t["overview"]))
+            body.append(self._side_by_side([(f"{x.wavelength} nm", [
+                (f"{t['total_length']} ({units.name})", units.fmt(x.length_km)),
+                (t["cum_loss"], _fmt(x.total_loss, 3)),
+                (t["orl_db"], _fmt(x.orl or None, 3))]) for x in present], width, fs=fs))
         for x in present:
             if th.enabled and is_dead_fiber(x):
                 body.append(Paragraph(f'<font color="{FAIL_C.hexval()}"><b>{_esc(t["dead"].format(wl=x.wavelength))}</b></font>',
