@@ -48,6 +48,7 @@ class ReportSettings:
     chart_mode: str = "overlay"          # "overlay" (μαζί) ή "separate" (ξεχωριστά)
     summary_page: bool = True
     one_pdf_per_cable: bool = True
+    one_pdf_per_fiber: bool = False      # ένα PDF ανά μέτρηση (υπερισχύει του one_pdf_per_cable)
     signatures: bool = True              # γραμμές "Συντάχθηκε / Ελέγχθηκε / Εγκρίθηκε"
     launch_mode: str = "file"            # "file" (από το όργανο), "manual" ή "none"
     launch_m: float = 0.0                # για launch_mode == "manual"

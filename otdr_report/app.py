@@ -14,7 +14,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QButtonGroup, QC
                                QDialog, QDialogButtonBox, QDoubleSpinBox, QFileDialog, QFormLayout,
                                QGroupBox, QHBoxLayout, QHeaderView, QLabel, QLineEdit,
                                QMainWindow, QMenu, QMessageBox, QPlainTextEdit, QProgressDialog,
-                               QPushButton, QSpinBox, QSplitter, QStyle, QStyledItemDelegate,
+                               QPushButton, QRadioButton, QSpinBox, QSplitter, QStyle, QStyledItemDelegate,
                                QTabBar, QTableWidget, QTableWidgetItem, QTabWidget, QTreeWidget, QTreeWidgetItem,
                                QVBoxLayout, QWidget)
 
@@ -555,13 +555,23 @@ class ExportDialog(QDialog):
         note.setWordWrap(True)
         form.addRow("", self.only_complete)
         form.addRow("", note)
-        self.per_cable = QCheckBox("Ένα PDF ανά καλώδιο (αλλιώς ένα PDF για όλα)")
-        self.per_cable.setChecked(s.one_pdf_per_cable)
-        form.addRow("", self.per_cable)
+        # Πόσα αρχεία: ένα ανά μέτρηση (π.χ. 248 PDF για 248 μετρήσεις), ένα ανά καλώδιο ή ένα για όλα
+        self.per_fiber = QRadioButton("Ένα PDF ανά μέτρηση")
+        self.per_cable = QRadioButton("Ένα PDF ανά καλώδιο")
+        self.single = QRadioButton("Ένα PDF για όλα")
+        self._mode = QButtonGroup(self)
+        files = QVBoxLayout()
+        for rb in (self.per_fiber, self.per_cable, self.single):
+            self._mode.addButton(rb)
+            files.addWidget(rb)
+        (self.per_fiber if s.one_pdf_per_fiber else self.per_cable if s.one_pdf_per_cable else self.single).setChecked(True)
+        form.addRow("Αρχεία PDF", files)
         self._nums = (min(nums), max(nums))
         self.summary = QCheckBox("Σελίδα σύνοψης στην αρχή κάθε καλωδίου")
         self.summary.setChecked(s.summary_page)
         form.addRow("", self.summary)
+        self.per_fiber.toggled.connect(lambda on: self.summary.setEnabled(not on))   # σύνοψη μόνο με καλώδια
+        self.summary.setEnabled(not self.per_fiber.isChecked())
         self.out = QLineEdit(out_dir)
         b = QPushButton("…"); b.setFixedWidth(30); b.clicked.connect(self._pick)
         row = QHBoxLayout(); row.addWidget(self.out); row.addWidget(b)
@@ -574,7 +584,8 @@ class ExportDialog(QDialog):
         form.addRow("Όνομα αρχείου", nrow)
         lay.addLayout(form)
         for sig in (self.cables.itemChanged, self.from_f.valueChanged, self.to_f.valueChanged,
-                    self.per_cable.toggled, self.all_in_one.toggled, self.only_complete.toggled):
+                    self.per_cable.toggled, self.per_fiber.toggled, self.all_in_one.toggled,
+                    self.only_complete.toggled):
             sig.connect(lambda *_: self._update_name())
         self._update_name()
 
@@ -591,8 +602,8 @@ class ExportDialog(QDialog):
                 self.cables.topLevelItem(i).setCheckState(0, Qt.Checked)
             self.from_f.setValue(self._nums[0])
             self.to_f.setValue(self._nums[1])
-            self.per_cable.setChecked(False)
-        for wdg in (self.cables, self.from_f, self.to_f, self.per_cable):
+            self.single.setChecked(True)
+        for wdg in (self.cables, self.from_f, self.to_f, self.per_cable, self.per_fiber, self.single):
             wdg.setEnabled(not on)
 
     def _pick(self):
@@ -611,11 +622,12 @@ class ExportDialog(QDialog):
 
     def _update_name(self):
         """Προεπιλεγμένο όνομα για την τρέχουσα επιλογή· δεν πειράζει ό,τι έγραψε ο χρήστης."""
-        default = default_pdf_name(self.parts(), self.per_cable.isChecked())
-        if default is None:                     # πολλά PDF (ένα ανά καλώδιο): ονόματα αυτόματα
+        default = default_pdf_name(self.parts(), self.per_cable.isChecked(), self.per_fiber.isChecked())
+        if default is None:                     # πολλά PDF: ονόματα αυτόματα
             self.name.setEnabled(False)
             self.name.clear()
-            self.name.setPlaceholderText("αυτόματα: ένα αρχείο ανά καλώδιο")
+            self.name.setPlaceholderText("αυτόματα: ένα αρχείο ανά μέτρηση (όνομα μέτρησης)"
+                                         if self.per_fiber.isChecked() else "αυτόματα: ένα αρχείο ανά καλώδιο")
             self._name_edited = False
             return
         self.name.setEnabled(True)
@@ -1521,6 +1533,7 @@ class MainWindow(QMainWindow):
         out_dir = Path(dlg.out.text().strip())
         self.qs.setValue("outDir", str(out_dir))
         self.settings.one_pdf_per_cable = dlg.per_cable.isChecked()
+        self.settings.one_pdf_per_fiber = dlg.per_fiber.isChecked()
         self.settings.summary_page = dlg.summary.isChecked()
         self._save_settings()
         parts = dlg.parts()

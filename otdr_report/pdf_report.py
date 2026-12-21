@@ -6,6 +6,7 @@ launch cable με αρνητικές αποστάσεις, συμβάν (S) στ
 """
 from __future__ import annotations
 
+import dataclasses
 import re
 from datetime import datetime
 from pathlib import Path
@@ -1248,18 +1249,32 @@ class ReportResult(list):
         self.cancelled = False
 
 
+def _pdf_groups(parts: list[tuple[Cable, list[Fiber]]], settings: ReportSettings) -> list:
+    """Πώς μοιράζονται οι μετρήσεις σε αρχεία: ένα ανά μέτρηση, ένα ανά καλώδιο ή ένα για όλα."""
+    if settings.one_pdf_per_fiber:
+        return [[(c, [f])] for c, fibers in parts for f in fibers]
+    if settings.one_pdf_per_cable:
+        return [[p] for p in parts]
+    return [parts]
+
+
 def _pdf_stem(cable: Cable, fibers: list[Fiber], settings: ReportSettings) -> str:
+    if settings.one_pdf_per_fiber and len(fibers) == 1:
+        f = fibers[0]
+        return safe_filename(f.name or f"{cable.name}_{f.display}")
     if settings.one_pdf_per_cable:
         return f"{safe_filename(cable.name)}{_range_suffix(fibers)}"
     return f"OTDR_report_{datetime.now():%Y%m%d_%H%M}"
 
 
-def default_pdf_name(parts: list[tuple[Cable, list[Fiber]]], one_pdf_per_cable: bool) -> str | None:
+def default_pdf_name(parts: list[tuple[Cable, list[Fiber]]], one_pdf_per_cable: bool,
+                     one_pdf_per_fiber: bool = False) -> str | None:
     """Το προεπιλεγμένο όνομα (χωρίς .pdf) όταν η εξαγωγή βγάζει ΕΝΑ αρχείο· None αν βγάζει πολλά."""
-    if not parts or (one_pdf_per_cable and len(parts) > 1):
+    s = ReportSettings(one_pdf_per_cable=one_pdf_per_cable, one_pdf_per_fiber=one_pdf_per_fiber)
+    groups = _pdf_groups(parts, s)
+    if len(groups) != 1:
         return None
-    cable, fibers = parts[0]
-    s = ReportSettings(one_pdf_per_cable=one_pdf_per_cable)
+    cable, fibers = groups[0][0]
     return _pdf_stem(cable, fibers, s)
 
 
@@ -1270,7 +1285,7 @@ def existing_pdf_conflicts(parts: list[tuple[Cable, list[Fiber]]], out_dir: Path
     if not out_dir.is_dir():
         return []
     on_disk = {p.name.casefold(): p for p in out_dir.glob("*.pdf")}
-    groups = [[p] for p in parts] if settings.one_pdf_per_cable else [parts]
+    groups = _pdf_groups(parts, settings)
     found = []
     for group in groups:
         cable, fibers = group[0]
@@ -1295,6 +1310,8 @@ def generate_reports(parts: list[tuple[Cable, list[Fiber]]], out_dir: Path, sett
     όνομα «… (2).pdf». Η σύγκριση γίνεται χωρίς διάκριση πεζών/κεφαλαίων, όπως στα Windows.
     """
     out_dir = Path(out_dir)
+    if settings.one_pdf_per_fiber and settings.summary_page:
+        settings = dataclasses.replace(settings, summary_page=False)    # σύνοψη καλωδίου δεν έχει νόημα σε PDF μίας μέτρησης
     builder = ReportBuilder(settings)
     result = ReportResult()
     total = 2 * sum(len(f) for _, f in parts)
@@ -1336,7 +1353,7 @@ def generate_reports(parts: list[tuple[Cable, list[Fiber]]], out_dir: Path, sett
                 return None
         return cable, keep, read
 
-    groups = [[p] for p in parts] if settings.one_pdf_per_cable else [parts]
+    groups = _pdf_groups(parts, settings)
     used: set[str] = set()      # τα Windows δεν ξεχωρίζουν κεφαλαία/πεζά: C1 και c1 = ίδιο αρχείο
     on_disk = {p.name.casefold() for p in out_dir.glob("*.pdf")} if out_dir.is_dir() and not overwrite else set()
     for group in groups:

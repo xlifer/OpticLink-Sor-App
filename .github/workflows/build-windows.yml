@@ -90,6 +90,11 @@ jobs:
         with:
           name: GrandwayBatchReport-Setup-${{ steps.ver.outputs.version }}
           path: dist/GrandwayBatchReport-Setup-*.exe
+      # Portable: ο φάκελος του προγράμματος όπως είναι, χωρίς εγκατάσταση (αποσυμπίεση και GrandwayBatchReport.exe)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GrandwayBatchReport-Portable-${{ steps.ver.outputs.version }}
+          path: dist/GrandwayBatchReport/
       - name: Release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
