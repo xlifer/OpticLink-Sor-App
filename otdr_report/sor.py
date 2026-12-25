@@ -155,7 +155,6 @@ class SorFile:
     fiber_id: str = ""
     location_a: str = ""
     location_b: str = ""
-    fiber_color: str = ""          # χρώμα ίνας (από το Connectivity Report ή του χρήστη· δεν υπάρχει στο .sor)
     report_group: str = ""         # καλώδιο του Connectivity Report: ένα PDF ανά τέτοιο καλώδιο
     operator: str = ""
     comments: str = ""

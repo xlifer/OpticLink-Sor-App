@@ -452,7 +452,7 @@ class SettingsDialog(QDialog):
 
 
 # ---------------------------------------------------------------- εξαγωγή
-INFO_HEADS = ["Start Location", "End Location", "Cable ID", "Fiber ID", "Color"]
+INFO_HEADS = ["Start Location", "End Location", "Cable ID", "Fiber ID"]
 
 
 class ConnectivityDialog(QDialog):
@@ -478,16 +478,16 @@ class ConnectivityDialog(QDialog):
             w.setWordWrap(True)
             w.setStyleSheet(f"background:{MOD_C.name()}; color:white; padding:6px;")
             lay.addWidget(w)
-        tbl = QTableWidget(len(result.matched), 7)
-        tbl.setHorizontalHeaderLabels(["Μέτρηση", "Θύρα PP", "Κασέτα", "Καλώδιο", "Ίνα", "Χρώμα", "Σημείωση"])
+        tbl = QTableWidget(len(result.matched), 6)
+        tbl.setHorizontalHeaderLabels(["Μέτρηση", "Θύρα PP", "Κασέτα", "Καλώδιο", "Ίνα", "Σημείωση"])
         tbl.setEditTriggers(QAbstractItemView.NoEditTriggers)
         tbl.verticalHeader().setVisible(False)
         for r, (f, p) in enumerate(result.matched):
             note = "NOT ORIGINAL" if f in mod else ""
             tray = p.tray + (f"/{p.tray_pos}" if p.tray and p.tray_pos is not None else "")
-            for c, v in enumerate([f.display, f"back:{p.port}", tray, p.cable, f"#{p.fiber}", p.color, note]):
+            for c, v in enumerate([f.display, f"back:{p.port}", tray, p.cable, f"#{p.fiber}", note]):
                 x = QTableWidgetItem(v)
-                if c == 6 and v:
+                if c == 5 and v:
                     paint_verdict(x, "modified")
                 tbl.setItem(r, c, x)
         tbl.resizeColumnsToContents()
@@ -539,8 +539,7 @@ class InfoDialog(QDialog):
         form = QFormLayout()
         self.edits, self.checks = {}, {}
         labels = {"start_location": "Start Location", "end_location": "End Location",
-                  "cable_id": "Cable ID (και στα δύο άκρα)", "fiber_id": "Fiber ID (και στα δύο άκρα)",
-                  "fiber_color": "Color (χρώμα ίνας)"}
+                  "cable_id": "Cable ID (και στα δύο άκρα)", "fiber_id": "Fiber ID (και στα δύο άκρα)"}
         for field in fiber_info.FIELDS:
             ed = QLineEdit()
             same = {i[field] for i in infos}
@@ -781,7 +780,7 @@ class MainWindow(QMainWindow):
         act("Καθαρισμός", st.StandardPixmap.SP_DialogResetButton, self.clear)
         tb.addSeparator()
         self.act_conn = act("Αντιστοίχιση SOR", st.StandardPixmap.SP_FileDialogContentsView, self.match_connectivity)
-        self.act_conn.setToolTip("Στοιχεία από το Connectivity Report (.xlsx) της καμπίνας: καλώδιο, ίνα, χρώμα, κασέτα")
+        self.act_conn.setToolTip("Στοιχεία από το Connectivity Report (.xlsx) της καμπίνας: θύρα PP, καλώδιο, ίνα")
         act("Ρυθμίσεις", st.StandardPixmap.SP_FileDialogDetailedView, self.edit_settings)
         self.act_pdf = act("Δημιουργία PDF", st.StandardPixmap.SP_DialogSaveButton, self.export, "Ctrl+P")
         tb.addSeparator()

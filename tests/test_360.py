@@ -95,9 +95,8 @@ def test_parse_connectivity(tmp_path):
     assert conn.ports[5].cable == f"{CAB}<->SDP_B.1"               # χωρίς το \n του Excel
     assert conn.cables() == [f"{CAB}<->SDP_A.1", f"{CAB}<->SDP_B.1"]
     v = connectivity.values_for(conn, p3)
-    assert v == {"start_location": f"{CAB} · PP back:3 · Tr1-b1/3", "end_location": "SDP_A.1",
-                 "cable_id": f"{CAB}<->SDP_A.1", "fiber_id": "#157", "fiber_color": "[OR/BK] [BL]",
-                 "group": f"{CAB}<->SDP_A.1"}
+    assert v == {"start_location": "PP: 03", "end_location": "SDP_A.1", "cable_id": "SDP_A.1",
+                 "fiber_id": "#157", "group": f"{CAB}<->SDP_A.1"}
 
 
 def test_bad_excel_is_rejected(tmp_path):
@@ -126,7 +125,7 @@ def test_match_apply_and_pdf_per_excel_cable(tmp_path):
     assert len(names) == 2 and "SDP_A.1" in names[0] and "SDP_B.1" in names[1]
     with pdfplumber.open(next(p for p in out if "SDP_A.1" in p.name)) as d:
         text = "\n".join(p.extract_text() for p in d.pages)
-    assert "#157" in text and "[OR/BK] [BL]" in text and "PP back:3" in text and "Color" in text
+    assert "#157" in text and "PP: 03" in text and "Color" not in text and "[OR/BK]" not in text
     assert "_0005" not in text                         # η 5 είναι στο SDP_B.1
 
 
@@ -162,8 +161,9 @@ def test_gui_matching(qapp_or_skip, tmp_path, monkeypatch):
     assert len(shown) == 1
     f3 = w.current_cable.sorted_fibers()[2]
     assert fiber_info.info_of([m.sor for m in f3.measurements.values()])["fiber_id"] == "#157"
-    col = 2 + 4 * len(w.current_cable.wavelengths) + 4          # στήλη Color
-    assert w.table.horizontalHeaderItem(col).text() == "Color"
-    assert w.table.item(2, col).text() == "[OR/BK] [BL]"
+    col = 2 + 4 * len(w.current_cable.wavelengths)               # στήλη Start Location
+    assert w.table.horizontalHeaderItem(col).text() == "Start Location"
+    assert w.table.item(2, col).text() == "PP: 03"
+    assert "Color" not in [w.table.horizontalHeaderItem(i).text() for i in range(w.table.columnCount())]
     assert w.table.item(1, 1).text() == "NOT ORIGINAL"
     w.close()

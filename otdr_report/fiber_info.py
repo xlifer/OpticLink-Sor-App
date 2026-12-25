@@ -21,7 +21,6 @@ FIELDS = {
     "end_location": "location_b",
     "cable_id": "cable_id",
     "fiber_id": "fiber_id",
-    "fiber_color": "fiber_color",
 }
 # Κρυφό πεδίο (όχι στήλη / φόρμα): το καλώδιο του Connectivity Report, για ένα PDF ανά τέτοιο καλώδιο.
 HIDDEN = {"group": "report_group"}

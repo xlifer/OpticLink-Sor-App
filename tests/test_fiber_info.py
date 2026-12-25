@@ -46,7 +46,7 @@ def test_values_come_from_sor_as_text(store, tmp_path):
     _, cable = _scp(tmp_path)
     f = cable.sorted_fibers()[1]
     assert fiber_info.info_of(_sors(f)) == {"start_location": "FARM1.R01_SCP31", "end_location": "SDP2",
-                                             "cable_id": "100", "fiber_id": "002", "fiber_color": ""}
+                                             "cable_id": "100", "fiber_id": "002"}
 
 
 def test_single_edit_applies_to_both_wavelengths_and_keeps_text(store, tmp_path):

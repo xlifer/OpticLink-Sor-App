@@ -154,8 +154,10 @@ def match(conn: Connectivity, cable: Cable) -> Match:
 
 
 def values_for(conn: Connectivity, port: Port) -> dict[str, str]:
-    """Τα στοιχεία που γράφονται στη μέτρηση (fiber_info)."""
-    tray = port.tray + (f"/{port.tray_pos}" if port.tray and port.tray_pos is not None else "")
-    start = " · ".join(x for x in (conn.cabinet, f"PP back:{port.port}", tray) if x)
-    return {"start_location": start, "end_location": port.far_end, "cable_id": port.cable,
-            "fiber_id": f"#{port.fiber}", "fiber_color": port.color, "group": port.cable}
+    """Τα στοιχεία που γράφονται στη μέτρηση (fiber_info).
+
+    Η καμπίνα δεν επαναλαμβάνεται: φαίνεται ήδη στον τίτλο (Cable: <καμπίνα><->…).
+    Start Location = μόνο η θύρα του patch panel, Cable ID = το άλλο άκρο (μία γραμμή).
+    """
+    return {"start_location": f"PP: {port.port:02d}", "end_location": port.far_end, "cable_id": port.far_end,
+            "fiber_id": f"#{port.fiber}", "group": port.cable}

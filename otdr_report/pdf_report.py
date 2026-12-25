@@ -76,7 +76,7 @@ TEXT = {
         "orl_db": "ORL (dB)",
         "start_loc": "Αρχή", "end_loc": "Τέλος", "location": "Τοποθεσία",
         "continued": "συνέχεια",
-        "cable_id": "Cable ID", "fiber_id": "Fiber ID", "color": "Color", "measurement": "Μέτρηση",
+        "cable_id": "Cable ID", "fiber_id": "Fiber ID", "measurement": "Μέτρηση",
     },
     "en": {
         "title": "OTDR Test Report",
@@ -111,7 +111,7 @@ TEXT = {
         "orl_db": "ORL (dB)",
         "start_loc": "Start Location", "end_loc": "End Location",
         "continued": "continued",
-        "location": "Location", "cable_id": "Cable ID", "fiber_id": "Fiber ID", "color": "Color", "measurement": "Measurement",
+        "location": "Location", "cable_id": "Cable ID", "fiber_id": "Fiber ID", "measurement": "Measurement",
     },
 }
 
@@ -876,8 +876,6 @@ class ReportBuilder:
         loc_rows = [(t["location"], _val(loc.location_a if loc else ""), _val(loc.location_b if loc else "")),
                     (t["cable_id"], _val(loc.cable_id if loc else ""), _val(loc.cable_id if loc else "")),
                     (t["fiber_id"], _val(loc.fiber_id if loc else ""), _val(loc.fiber_id if loc else ""))]
-        if loc and loc.fiber_color:            # μόνο όταν είναι γνωστό (Connectivity Report ή χρήστης)
-            loc_rows.append((t["color"], _val(loc.fiber_color), _val(loc.fiber_color)))
         body.append(sec(t["config"]))
         if level < 2:
             # Ίδια διάταξη με το όργανο (ρυθμίσεις ανά λ και από κάτω αρχή / τέλος) και στο συμπαγές επίπεδο 1:

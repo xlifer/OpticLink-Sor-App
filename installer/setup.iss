@@ -1,8 +1,8 @@
 ; Inno Setup – δημιουργεί το GrandwayBatchReport-Setup-<έκδοση>.exe
-; Build: iscc /DAppVersion=3.6.0 installer\setup.iss  (μετά το pyinstaller)
+; Build: iscc /DAppVersion=3.6.1 installer\setup.iss  (μετά το pyinstaller)
 
 #ifndef AppVersion
-  #define AppVersion "3.6.0"
+  #define AppVersion "3.6.1"
 #endif
 
 [Setup]
