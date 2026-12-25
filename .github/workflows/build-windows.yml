@@ -90,11 +90,16 @@ jobs:
         with:
           name: GrandwayBatchReport-Setup-${{ steps.ver.outputs.version }}
           path: dist/GrandwayBatchReport-Setup-*.exe
-      # Portable: ο φάκελος του προγράμματος όπως είναι, χωρίς εγκατάσταση (αποσυμπίεση και GrandwayBatchReport.exe)
+      # Portable: ΕΝΑ GrandwayBatchReport.exe, χωρίς εγκατάσταση και χωρίς φάκελο _internal
+      - name: PyInstaller (portable, one file)
+        run: pyinstaller --noconfirm --distpath dist-portable --workpath build/portable GrandwayBatchReport-portable.spec
+      - name: Smoke test (portable exe)
+        shell: bash
+        run: python tools/run_selftest.py dist-portable/GrandwayBatchReport.exe build/selftest-portable
       - uses: actions/upload-artifact@v4
         with:
           name: GrandwayBatchReport-Portable-${{ steps.ver.outputs.version }}
-          path: dist/GrandwayBatchReport/
+          path: dist-portable/GrandwayBatchReport.exe
       - name: Release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
