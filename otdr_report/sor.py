@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import hashlib
+import re
 import struct
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -59,6 +60,10 @@ class _Reader:
                 continue
         return ""
 
+
+# Αρχείο που δηλώνει μέσα του ότι ΔΕΝ είναι αυθεντική μέτρηση (π.χ. γραμμένο / διορθωμένο με SOR editor).
+# Τέτοιο αρχείο φαίνεται ΠΑΝΤΑ ξεκάθαρα (οθόνη και PDF) και δεν βγαίνει ποτέ PASS.
+NOT_ORIGINAL_RE = re.compile(r"\b(NOT\s+AN?\s+ORIGINAL|NOT\s+ORIGINAL|MODIFIED|SIMULATED|SOR\s+EDITOR)\b", re.I)
 
 LIVE_WAVELENGTHS = (1625, 1650)       # live μετρήσεις (PON): δεν συνοδεύονται από 1310/1550
 SPLITTER_RATIOS = (2, 4, 8, 16, 32, 64, 128)
@@ -150,6 +155,8 @@ class SorFile:
     fiber_id: str = ""
     location_a: str = ""
     location_b: str = ""
+    fiber_color: str = ""          # χρώμα ίνας (από το Connectivity Report ή του χρήστη· δεν υπάρχει στο .sor)
+    report_group: str = ""         # καλώδιο του Connectivity Report: ένα PDF ανά τέτοιο καλώδιο
     operator: str = ""
     comments: str = ""
     supplier: str = ""
@@ -208,6 +215,14 @@ class SorFile:
                 e.cumulative_loss = None
             prev = e.distance_km
         self._computed_total = cum
+
+    @property
+    def not_original(self) -> str | None:
+        """Το κείμενο με το οποίο το ίδιο το αρχείο δηλώνει ότι είναι τροποποιημένο / προσομοιωμένο, αλλιώς None."""
+        for text in (self.comments, self.software, self.supplier, self.operator):
+            if text and NOT_ORIGINAL_RE.search(text):
+                return text.strip()
+        return None
 
     @property
     def is_live(self) -> bool:

@@ -172,6 +172,19 @@ pytest -q          # το pytest.ini ορίζει testpaths=tests και pythonp
 - Link map: αλλαγή τύπου μόνο με δεξί κλικ· στο ίδιο μενού «Ανανέωση μέτρησης». Η αιτία που μερικές φορές δεν ανανεωνόταν δεν ερευνήθηκε (απόφαση χρήστη).
 - PDF: σειρά Link map → γράφημα → συμβάντα 1310 → συμβάντα 1550· χωρίς launch cable label μέσα στο γράφημα.
 - Εξαγωγή: «Όλα τα καλώδια και όλες οι μετρήσεις σε 1 PDF».
+- 3.6.0 – «Αντιστοίχιση SOR» (`otdr_report/connectivity.py`, κουμπί στη γραμμή εργαλείων): διαβάζει το
+  Connectivity Report (.xlsx, openpyxl) της καμπίνας. Γραμμές `<καμπίνα>_PP | [back:N] | … | TrX-bY | [back:k] |
+  χρώματα | #ίνα | <καμπίνα><->…`, αναγνώριση από το περιεχόμενο των κελιών. Μέτρηση N (από το όνομα αρχείου)
+  = θύρα back:N. Λάθος καμπίνα, πολλά patch panel ή διπλή θύρα → μήνυμα, καμία αλλαγή. Προεπισκόπηση
+  (`ConnectivityDialog`) πριν την εφαρμογή. Γράφει μέσω `fiber_info` (όπως οι διορθώσεις με το χέρι):
+  Start Location «καμπίνα · PP back:N · Tr/θέση», End Location = άλλο άκρο του καλωδίου, Cable ID, Fiber ID «#N»,
+  νέο πεδίο Color και κρυφό `group` (καλώδιο του Excel). Με «ένα PDF ανά καλώδιο» (και στο ένα PDF για όλα)
+  οι μετρήσεις μοιράζονται στα καλώδια του Excel (`split_by_group`). Γραμμή Color στο PDF μόνο όταν υπάρχει χρώμα.
+- 3.6.0 – MODIFIED / SIMULATED: `SorFile.not_original` = το κείμενο (σχόλια, software, supplier, operator) αν
+  περιέχει MODIFIED / SIMULATED / NOT ORIGINAL / SOR EDITOR (ολόκληρη λέξη). `fiber_verdict` → "modified",
+  υπερισχύει όλων: ποτέ PASS. Δεν μπαίνει ΠΟΤΕ στο PDF (`ReportResult.not_original`, μήνυμα μετά την εξαγωγή)· αν μπει με άλλο τρόπο: κόκκινη ταινία στην κορυφή της σελίδας με το
+  κείμενο του αρχείου, «NOT ORIGINAL» στην επικεφαλίδα και στους πίνακες, πλήθος στη σύνοψη. Εφαρμογή: μωβ
+  «NOT ORIGINAL», μετρά στο FAIL, μωβ ταινία πάνω από τα συμβάντα. Δεν απενεργοποιείται. `tests/test_360.py`.
 - 3.5.7 – Portable = ΕΝΑ `GrandwayBatchReport.exe` (PyInstaller onefile, `GrandwayBatchReport-portable.spec`), με
   δικό του smoke test στο CI. Ο installer χτίζεται όπως πριν από το `GrandwayBatchReport.spec` (φάκελος).
 - 3.5.6 – Σελίδα μέτρησης: η διάταξη του οργάνου (Ρυθμίσεις ανά λ και από κάτω Αρχή / Τέλος) μένει ίδια και

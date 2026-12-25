@@ -52,6 +52,10 @@ TEXT = {
         "result": "Αποτέλεσμα", "events": "Συμβάντα", "no": "#", "type": "Τύπος",
         "dist": "Απόσταση", "eloss": "Απώλεια (dB)", "refl": "Ανάκλαση (dB)", "cum": "Αθρ. απώλεια (dB)",
         "missing": "λείπει", "incomplete_v": "ΕΛΛΙΠΗΣ",
+        "not_original": "NOT ORIGINAL",
+        "not_original_banner": "MODIFIED / SIMULATED – ΔΕΝ ΕΙΝΑΙ ΑΥΘΕΝΤΙΚΗ ΜΕΤΡΗΣΗ",
+        "not_original_file": "Το αρχείο {file} δηλώνει",
+        "not_original_count": "Προσοχή: {n} μετρήσεις δεν είναι αυθεντικές (MODIFIED / SIMULATED)",
         "page": "Σελίδα", "fibers": "Μετρήσεις", "pass": "PASS", "fail": "FAIL",
         "otdr": "Όργανο", "generated": "Δημιουργήθηκε", "incomplete": "Μετρήσεις χωρίς όλα τα μήκη κύματος",
         "types": {"Αρχή": "Αρχή", "Τέλος": "Τέλος", "Ανακλαστικό": "Ανακλαστικό",
@@ -72,7 +76,7 @@ TEXT = {
         "orl_db": "ORL (dB)",
         "start_loc": "Αρχή", "end_loc": "Τέλος", "location": "Τοποθεσία",
         "continued": "συνέχεια",
-        "cable_id": "Cable ID", "fiber_id": "Fiber ID", "measurement": "Μέτρηση",
+        "cable_id": "Cable ID", "fiber_id": "Fiber ID", "color": "Color", "measurement": "Μέτρηση",
     },
     "en": {
         "title": "OTDR Test Report",
@@ -84,6 +88,10 @@ TEXT = {
         "result": "Result", "events": "Events", "no": "#", "type": "Type",
         "dist": "Distance", "eloss": "Loss (dB)", "refl": "Reflect. (dB)", "cum": "T.Loss (dB)",
         "missing": "missing", "incomplete_v": "INCOMPLETE",
+        "not_original": "NOT ORIGINAL",
+        "not_original_banner": "MODIFIED / SIMULATED – NOT AN ORIGINAL MEASUREMENT",
+        "not_original_file": "File {file} states",
+        "not_original_count": "Warning: {n} measurements are not original (MODIFIED / SIMULATED)",
         "page": "Page", "fibers": "Measurements", "pass": "PASS", "fail": "FAIL",
         "otdr": "Instrument", "generated": "Generated", "incomplete": "Measurements missing a wavelength",
         "types": {"Αρχή": "Start", "Τέλος": "End", "Ανακλαστικό": "Reflective",
@@ -103,7 +111,7 @@ TEXT = {
         "orl_db": "ORL (dB)",
         "start_loc": "Start Location", "end_loc": "End Location",
         "continued": "continued",
-        "location": "Location", "cable_id": "Cable ID", "fiber_id": "Fiber ID", "measurement": "Measurement",
+        "location": "Location", "cable_id": "Cable ID", "fiber_id": "Fiber ID", "color": "Color", "measurement": "Measurement",
     },
 }
 
@@ -449,7 +457,8 @@ def _tick_label(v):
 
 
 def fiber_verdict(fiber: Fiber, required, th, sors: dict[int, SorFile] | None = None) -> bool | str | None:
-    """True=PASS, False=FAIL, "missing"=λείπει υποχρεωτικό μήκος κύματος, None=χωρίς κριτήρια.
+    """True=PASS, False=FAIL, "missing"=λείπει υποχρεωτικό μήκος κύματος, None=χωρίς κριτήρια,
+    "modified"=κάποιο αρχείο δηλώνει ότι δεν είναι αυθεντική μέτρηση (υπερισχύει όλων, ποτέ PASS).
 
     `required`: τα υποχρεωτικά μήκη κύματος (Cable.required_for: 1310 και 1550, ή μόνο το live λ).
 
@@ -458,6 +467,8 @@ def fiber_verdict(fiber: Fiber, required, th, sors: dict[int, SorFile] | None = 
     """
     if sors is None:
         sors = {w: m.sor for w, m in fiber.measurements.items()}
+    if any(s.not_original for s in sors.values()):
+        return "modified"
     results = [evaluate(s, th) for s in sors.values()]
     if any(r is False for r in results):
         return False
@@ -534,8 +545,8 @@ class ReportBuilder:
         t = self.t
         if v is None:
             return None
-        text, col = {True: (t["pass"], PASS_C), False: (t["fail"], FAIL_C)}.get(
-            v, (t["incomplete_v"], WARN_C))
+        text, col = {True: (t["pass"], PASS_C), False: (t["fail"], FAIL_C),
+                     "modified": (t["not_original"], FAIL_C)}.get(v, (t["incomplete_v"], WARN_C))
         return Paragraph(f'<font color="{col.hexval()}"><b>{text}</b></font>',
                          ParagraphStyle("v", fontName="DejaVu-Bold", fontSize=20, leading=23,
                                         alignment=TA_RIGHT))
@@ -621,7 +632,7 @@ class ReportBuilder:
                     if val == self.t["pass"]:
                         style.append(("TEXTCOLOR", (col, i), (col, i), PASS_C))
                         style.append(("FONT", (col, i), (col, i), "DejaVu-Bold", font_size))
-                    elif val == self.t["fail"]:
+                    elif val in (self.t["fail"], self.t["not_original"], "NOT\nORIGINAL"):
                         style.append(("TEXTCOLOR", (col, i), (col, i), FAIL_C))
                         style.append(("FONT", (col, i), (col, i), "DejaVu-Bold", font_size))
                     elif val == self.t["missing"]:
@@ -634,9 +645,11 @@ class ReportBuilder:
         tbl.setStyle(TableStyle(style))
         return tbl
 
-    def _verdict(self, ok):
+    def _verdict(self, ok, narrow: bool = False):
         if ok == "missing":
             return self.t["missing"]
+        if ok == "modified":
+            return "NOT\nORIGINAL" if narrow else self.t["not_original"]
         if ok is None:
             return "–"
         return self.t["pass"] if ok else self.t["fail"]
@@ -664,7 +677,7 @@ class ReportBuilder:
         rows = [head]
         result_cols = [4 * i + 4 for i in range(len(wls))] + [len(head) - 1]
         name_style = ParagraphStyle("nm", fontName="DejaVu", fontSize=6.5, leading=7.5)   # αναδίπλωση
-        n_pass = n_fail = 0
+        n_pass = n_fail = n_mod = 0
         for f in fibers:
             row = [Paragraph(_esc(f.display), name_style)]
             sors = read[f.key]
@@ -674,11 +687,13 @@ class ReportBuilder:
                     row += ["–", "–", "–", t["missing"] if w in cable.required_for(f) else "–"]
                     continue
                 row += [units.fmt(sor.length_km), _fmt(sor.total_loss, 2),
-                        _fmt(sor.attenuation, 3), self._verdict(evaluate(sor, th))]
+                        _fmt(sor.attenuation, 3),
+                        self._verdict("modified" if sor.not_original else evaluate(sor, th), narrow=True)]
             v = fiber_verdict(f, cable.required_for(f), th, sors)
-            row.append(self._verdict(v))
+            row.append(self._verdict(v, narrow=True))
             n_pass += v is True
             n_fail += v is False
+            n_mod += v == "modified"
             rows.append(row)
         avail = A4[0] - 24 * mm
         first = min(45 * mm, max(16 * mm, max(len(f.display) for f in fibers) * 1.35 * mm + 4 * mm))
@@ -686,9 +701,13 @@ class ReportBuilder:
         widths = [first] + [rest] * (4 * len(wls)) + [21 * mm]
         story.append(self._table(rows, widths, result_col=result_cols, font_size=6.5))
         story.append(Spacer(1, 3 * mm))
+        if n_mod:
+            story.append(Paragraph(f'<font color="{FAIL_C.hexval()}"><b>{_esc(t["not_original_count"].format(n=n_mod))}</b></font>',
+                                   self.st["n"]))
         if th.enabled:
             story.append(Paragraph(
-                f"{t['pass']}: <b>{n_pass}</b> &nbsp; · &nbsp; {t['fail']}: <b>{n_fail}</b>", self.st["n"]))
+                f"{t['pass']}: <b>{n_pass}</b> &nbsp; · &nbsp; {t['fail']}: <b>{n_fail}</b>"
+                + (f" &nbsp; · &nbsp; {t['not_original']}: <b>{n_mod}</b>" if n_mod else ""), self.st["n"]))
             story.append(Spacer(1, 2 * mm))
             story += self.threshold_boxes(wls, [e.splitter_ratio for f in fibers for x in read[f.key].values()
                                                 for e in x.events if e.splitter_ratio])
@@ -811,6 +830,12 @@ class ReportBuilder:
         body = [self._header(t["title"], subtitle, fiber_verdict(fiber, cable.required_for(fiber), th, sors)),
                 Spacer(1, (2 if not compact else 1) * mm)]
 
+        # 0. Αρχείο που δηλώνει ότι δεν είναι αυθεντική μέτρηση: κόκκινη ταινία, πάντα (δεν απενεργοποιείται)
+        flagged = [x for x in present if x.not_original]
+        if flagged:
+            body.append(self._not_original_banner(flagged, width, compact))
+            body.append(Spacer(1, (2 if not compact else 1) * mm))
+
         # 1. Στοιχεία οργάνου
         ref = next((x for x in present if x.otdr_model or x.otdr_sn), present[0] if present else None)
         body.append(sec(t["machine"]))
@@ -851,6 +876,8 @@ class ReportBuilder:
         loc_rows = [(t["location"], _val(loc.location_a if loc else ""), _val(loc.location_b if loc else "")),
                     (t["cable_id"], _val(loc.cable_id if loc else ""), _val(loc.cable_id if loc else "")),
                     (t["fiber_id"], _val(loc.fiber_id if loc else ""), _val(loc.fiber_id if loc else ""))]
+        if loc and loc.fiber_color:            # μόνο όταν είναι γνωστό (Connectivity Report ή χρήστης)
+            loc_rows.append((t["color"], _val(loc.fiber_color), _val(loc.fiber_color)))
         body.append(sec(t["config"]))
         if level < 2:
             # Ίδια διάταξη με το όργανο (ρυθμίσεις ανά λ και από κάτω αρχή / τέλος) και στο συμπαγές επίπεδο 1:
@@ -889,7 +916,7 @@ class ReportBuilder:
                 x.date.strftime("%d/%m/%Y %H:%M") if x.date else "–",
                 f"{x.launch_km * 1000:.1f}" if x.launch_km else "–",
                 units.fmt(x.length_km), _fmt(x.total_loss, 3), _fmt(x.attenuation, 3), _fmt(x.orl or None, 2),
-                self._verdict(evaluate(x, th)),
+                self._verdict("modified" if x.not_original else evaluate(x, th)),
             ])
         widths = [11 * mm, 52 * mm, 24 * mm, 14 * mm, 17 * mm, 16 * mm, 13 * mm, 15 * mm, 24 * mm]
         body.append(self._table(rows, widths, result_col=8, font_size=7 if not compact else 6.5,
@@ -936,6 +963,30 @@ class ReportBuilder:
         if foot:
             tail += [Spacer(1, (1.5 if not compact else 1) * mm), Paragraph(" &nbsp; · &nbsp; ".join(foot), self.st["small"])]
         return body, tail
+
+    def _not_original_banner(self, flagged: list[SorFile], width: float, compact: bool = False):
+        """Κόκκινη ταινία: η μέτρηση δηλώνει η ίδια ότι δεν είναι αυθεντική (δεν απενεργοποιείται)."""
+        t = self.t
+        big = ParagraphStyle("nob", fontName="DejaVu-Bold", fontSize=9 if compact else 11,
+                             leading=10.5 if compact else 13, textColor=colors.white)
+        small = ParagraphStyle("nos", fontName="DejaVu", fontSize=6 if compact else 6.5,
+                               leading=7 if compact else 8, textColor=colors.white)
+        limit = 140 if compact else 300
+        notes: dict[str, list[str]] = {}           # ίδιο κείμενο σε 1310 και 1550 → μία γραμμή
+        for x in flagged:
+            note = x.not_original
+            note = note if len(note) <= limit else note[:limit] + "…"
+            notes.setdefault(note, []).append(x.path.name if x.path else f"{x.wavelength} nm")
+        rows = [[Paragraph(_esc(t["not_original_banner"]), big)]]
+        for note, names in notes.items():
+            rows.append([Paragraph(f"<b>{_esc(t['not_original_file'].format(file=', '.join(names)))}:</b> "
+                                   f"{_esc(note)}", small)])
+        pad = 1 if compact else 1.5
+        tbl = Table(rows, colWidths=[width])
+        tbl.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, -1), FAIL_C),
+                                 ("TOPPADDING", (0, 0), (-1, -1), pad), ("BOTTOMPADDING", (0, 0), (-1, -1), pad),
+                                 ("LEFTPADDING", (0, 0), (-1, -1), 4), ("RIGHTPADDING", (0, 0), (-1, -1), 4)]))
+        return tbl
 
     def threshold_boxes(self, wavelengths, splitters=(), width: float | None = None, fs: float = 7.5):
         """Πλαίσια «Threshold» (ανά μήκος κύματος) και «Splitter Threshold» (μόνο αν υπάρχουν splitters)."""
@@ -1248,8 +1299,29 @@ class ReportResult(list):
     def __init__(self):
         super().__init__()
         self.excluded: list[tuple[str, str, list[int]]] = []   # (καλώδιο, μέτρηση, λ που λείπουν)
+        self.not_original: list[tuple[str, str]] = []           # (καλώδιο, μέτρηση) MODIFIED / SIMULATED: εκτός PDF
         self.unreadable: list[tuple[Path, str]] = []            # αρχεία που δεν διαβάστηκαν τώρα
         self.cancelled = False
+
+
+def split_by_group(parts: list[tuple[Cable, list[Fiber]]]) -> list[tuple[Cable, list[Fiber]]]:
+    """Μετρήσεις με «Αντιστοίχιση SOR» μοιράζονται στα καλώδια του Connectivity Report.
+
+    Π.χ. η καμπίνα FPTR1.R02_SCP11 γίνεται FPTR1.R02_SCP11<->SDP11_112.1, …<->SDP11_201.1 κ.λπ.
+    (με τη σειρά της πρώτης τους μέτρησης). Χωρίς αντιστοίχιση το καλώδιο μένει όπως είναι.
+    """
+    from . import fiber_info
+    out = []
+    for cable, fibers in parts:
+        groups: dict[str, list[Fiber]] = {}
+        for f in fibers:
+            groups.setdefault(fiber_info.group_of(f), []).append(f)
+        if list(groups) == [""]:
+            out.append((cable, fibers))
+            continue
+        for g, fs in groups.items():
+            out.append((dataclasses.replace(cable, name=g) if g else cable, fs))
+    return out
 
 
 def _pdf_groups(parts: list[tuple[Cable, list[Fiber]]], settings: ReportSettings) -> list:
@@ -1257,8 +1329,8 @@ def _pdf_groups(parts: list[tuple[Cable, list[Fiber]]], settings: ReportSettings
     if settings.one_pdf_per_fiber:
         return [[(c, [f])] for c, fibers in parts for f in fibers]
     if settings.one_pdf_per_cable:
-        return [[p] for p in parts]
-    return [parts]
+        return [[p] for p in split_by_group(parts)]
+    return [split_by_group(parts)]
 
 
 def _pdf_stem(cable: Cable, fibers: list[Fiber], settings: ReportSettings) -> str:
@@ -1346,7 +1418,10 @@ def generate_reports(parts: list[tuple[Cable, list[Fiber]]], out_dir: Path, sett
                     continue
                 sors[w] = prepare(sor, settings)
             missing = sorted(set(cable.required_for(f)) - set(sors))
-            if missing and not settings.allow_incomplete:
+            if any(x.not_original for x in sors.values()):
+                result.not_original.append((cable.name, f.display))   # μη αυθεντική μέτρηση: ΠΟΤΕ στο PDF
+                tick("")
+            elif missing and not settings.allow_incomplete:
                 result.excluded.append((cable.name, f.display, missing))
                 tick("")                                  # δεν θα χτιστεί σελίδα
             else:

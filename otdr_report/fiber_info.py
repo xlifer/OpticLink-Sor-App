@@ -21,7 +21,11 @@ FIELDS = {
     "end_location": "location_b",
     "cable_id": "cable_id",
     "fiber_id": "fiber_id",
+    "fiber_color": "fiber_color",
 }
+# Κρυφό πεδίο (όχι στήλη / φόρμα): το καλώδιο του Connectivity Report, για ένα PDF ανά τέτοιο καλώδιο.
+HIDDEN = {"group": "report_group"}
+STORED = {**FIELDS, **HIDDEN}
 
 
 class InfoStore:
@@ -33,7 +37,7 @@ class InfoStore:
         self._data: dict[str, dict[str, str]] = {}
         for d, vals in raw.items():
             if isinstance(d, str) and isinstance(vals, dict):
-                ok = {k: v for k, v in vals.items() if k in FIELDS and isinstance(v, str)}
+                ok = {k: v for k, v in vals.items() if k in STORED and isinstance(v, str)}
                 if ok:
                     self._data[d] = ok
 
@@ -43,7 +47,7 @@ class InfoStore:
 
     def update(self, digests: list[str], values: dict[str, str]) -> None:
         """Ορίζει μόνο τα πεδία του `values` (τα υπόλοιπα μένουν όπως είναι) σε όλα τα αρχεία."""
-        bad = set(values) - set(FIELDS)
+        bad = set(values) - set(STORED)
         if bad:
             raise ValueError(bad)
         with self._lock:
@@ -77,16 +81,19 @@ class InfoStore:
         """Περνά τις διορθώσεις στη μέτρηση· χωρίς διόρθωση μένει η τιμή του .sor."""
         orig = getattr(sor, "_info_from_sor", None)
         if orig is None:
-            orig = {f: getattr(sor, attr) for f, attr in FIELDS.items()}
+            orig = {f: getattr(sor, attr) for f, attr in STORED.items()}
             sor._info_from_sor = orig
         vals = self.get(sor.digest) if sor.digest else {}
-        for f, attr in FIELDS.items():
+        for f, attr in STORED.items():
             setattr(sor, attr, vals.get(f, orig[f]))
         return sor
 
     def edited(self, sor: SorFile) -> set[str]:
         """Ποια πεδία της μέτρησης έχουν διόρθωση του χρήστη."""
-        return set(self.get(sor.digest)) if sor.digest else set()
+        return set(self.get(sor.digest)) & set(FIELDS) if sor.digest else set()
+
+    def group(self, sor: SorFile) -> str:
+        return self.get(sor.digest).get("group", "") if sor.digest else ""
 
 
 # Κοινή αποθήκη για όλη την εφαρμογή. Η εφαρμογή ορίζει αρχείο· στα tests μένει στη μνήμη.
@@ -104,6 +111,11 @@ def info_of(sors: list[SorFile]) -> dict[str, str]:
     for f, attr in FIELDS.items():
         out[f] = next((getattr(s, attr) for s in sors if getattr(s, attr)), "")
     return out
+
+
+def group_of(fiber) -> str:
+    """Το καλώδιο του Connectivity Report της μέτρησης ("" αν δεν έγινε αντιστοίχιση)."""
+    return next((g for m in fiber.measurements.values() if (g := STORE.group(m.sor))), "")
 
 
 def set_info(sors: list[SorFile], values: dict[str, str]) -> None:

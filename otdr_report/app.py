@@ -1,6 +1,7 @@
 """Κύριο παράθυρο της εφαρμογής (PySide6)."""
 from __future__ import annotations
 
+import html
 import os
 import subprocess
 import sys
@@ -23,7 +24,7 @@ from .matching import Cable, Fiber, Project, _natural_key, find_sor_files
 from .pdf_report import (TEXT, Units, default_pdf_name, event_headers, event_rows, existing_pdf_conflicts,
                          fiber_verdict, generate_reports)
 from .linkmap_widget import LinkMapWidget
-from . import fiber_info, overrides, theme
+from . import connectivity, fiber_info, overrides, theme
 from .settings import SPLITTER_DEFAULTS, ReportSettings, evaluate, is_dead_fiber, prepare
 from .sor import SPLITTER_RATIOS, parse_sor
 
@@ -34,8 +35,9 @@ WL_QCOLORS = {1310: "#1f6feb", 1550: "#d1242f", 1625: "#8250df", 1490: "#1a7f37"
 # Ίδια χρώματα με το PDF, ως συμπαγές φόντο με άσπρα έντονα γράμματα: διαβάζονται
 # το ίδιο καθαρά σε ανοιχτό και σε σκοτεινό θέμα των Windows.
 PASS_C, FAIL_C, MISS_C = QColor("#1a7f37"), QColor("#cf222e"), QColor("#9a6700")
-VERDICT_TEXT = {True: "PASS", False: "FAIL", "missing": "ΕΛΛΙΠΗΣ", None: "–"}
-VERDICT_SORT = {False: 0, "missing": 1, True: 2, None: 3}   # ταξινόμηση: πρώτα τα FAIL
+MOD_C = QColor("#8250df")                   # αρχείο που δηλώνει ότι δεν είναι αυθεντική μέτρηση
+VERDICT_TEXT = {True: "PASS", False: "FAIL", "missing": "ΕΛΛΙΠΗΣ", None: "–", "modified": "NOT ORIGINAL"}
+VERDICT_SORT = {"modified": -1, False: 0, "missing": 1, True: 2, None: 3}   # ταξινόμηση: πρώτα τα μη αυθεντικά, μετά τα FAIL
 
 
 def paint_verdict(item: QTableWidgetItem, verdict) -> None:
@@ -46,6 +48,8 @@ def paint_verdict(item: QTableWidgetItem, verdict) -> None:
         color = FAIL_C
     elif verdict == "missing":
         color = MISS_C
+    elif verdict == "modified":
+        color = MOD_C
     else:
         return
     font = QFont(item.font())
@@ -448,7 +452,68 @@ class SettingsDialog(QDialog):
 
 
 # ---------------------------------------------------------------- εξαγωγή
-INFO_HEADS = ["Start Location", "End Location", "Cable ID", "Fiber ID"]
+INFO_HEADS = ["Start Location", "End Location", "Cable ID", "Fiber ID", "Color"]
+
+
+class ConnectivityDialog(QDialog):
+    """Προεπισκόπηση της «Αντιστοίχισης SOR» πριν εφαρμοστεί."""
+
+    def __init__(self, conn, result, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle(f"Αντιστοίχιση SOR – {conn.cabinet}")
+        self.resize(1000, 640)
+        lay = QVBoxLayout(self)
+        cables = {}
+        for _f, p in result.matched:
+            cables[p.cable] = cables.get(p.cable, 0) + 1
+        head = QLabel(f"<b>{len(result.matched)}</b> μετρήσεις αντιστοιχούν σε θύρες του patch panel "
+                      f"<b>{html.escape(conn.patch_panel)}</b>. Καλώδια: "
+                      + ", ".join(f"<b>{html.escape(c)}</b> ({n})" for c, n in cables.items()))
+        head.setWordWrap(True)
+        lay.addWidget(head)
+        mod = [f for f, _p in result.matched if any(m.sor.not_original for m in f.measurements.values())]
+        if mod:
+            w = QLabel(f"<b>Προσοχή: {len(mod)} μετρήσεις δεν είναι αυθεντικές (MODIFIED / SIMULATED).</b> "
+                       "Θα φαίνονται έτσι και στο PDF.")
+            w.setWordWrap(True)
+            w.setStyleSheet(f"background:{MOD_C.name()}; color:white; padding:6px;")
+            lay.addWidget(w)
+        tbl = QTableWidget(len(result.matched), 7)
+        tbl.setHorizontalHeaderLabels(["Μέτρηση", "Θύρα PP", "Κασέτα", "Καλώδιο", "Ίνα", "Χρώμα", "Σημείωση"])
+        tbl.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        tbl.verticalHeader().setVisible(False)
+        for r, (f, p) in enumerate(result.matched):
+            note = "NOT ORIGINAL" if f in mod else ""
+            tray = p.tray + (f"/{p.tray_pos}" if p.tray and p.tray_pos is not None else "")
+            for c, v in enumerate([f.display, f"back:{p.port}", tray, p.cable, f"#{p.fiber}", p.color, note]):
+                x = QTableWidgetItem(v)
+                if c == 6 and v:
+                    paint_verdict(x, "modified")
+                tbl.setItem(r, c, x)
+        tbl.resizeColumnsToContents()
+        lay.addWidget(tbl, 1)
+        extra = []
+        if result.no_sor:
+            extra.append("Θύρες χωρίς μέτρηση: " + ", ".join(f"back:{p.port} ({p.cable} #{p.fiber})"
+                                                            for p in result.no_sor))
+        if result.no_port:
+            extra.append("Μετρήσεις χωρίς θύρα στο Excel (δεν αλλάζουν): " + ", ".join(f.display for f in result.no_port))
+        if result.ambiguous:
+            extra.append("Μετρήσεις με τον ίδιο αριθμό (δεν αλλάζουν): " + ", ".join(f.display for f in result.ambiguous))
+        if extra:
+            info = QLabel("\n".join(extra))
+            info.setWordWrap(True)
+            info.setTextInteractionFlags(Qt.TextSelectableByMouse)
+            lay.addWidget(info)
+        note = QLabel("Τα .sor δεν αλλάζουν. Τα στοιχεία αποθηκεύονται όπως οι διορθώσεις «Στοιχεία μέτρησης» "
+                      "και αλλάζουν ή επανέρχονται από το δεξί κλικ.")
+        note.setWordWrap(True)
+        lay.addWidget(note)
+        bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        bb.button(QDialogButtonBox.Ok).setText("Εφαρμογή")
+        bb.accepted.connect(self.accept)
+        bb.rejected.connect(self.reject)
+        lay.addWidget(bb)
 
 
 class InfoDialog(QDialog):
@@ -474,7 +539,8 @@ class InfoDialog(QDialog):
         form = QFormLayout()
         self.edits, self.checks = {}, {}
         labels = {"start_location": "Start Location", "end_location": "End Location",
-                  "cable_id": "Cable ID (και στα δύο άκρα)", "fiber_id": "Fiber ID (και στα δύο άκρα)"}
+                  "cable_id": "Cable ID (και στα δύο άκρα)", "fiber_id": "Fiber ID (και στα δύο άκρα)",
+                  "fiber_color": "Color (χρώμα ίνας)"}
         for field in fiber_info.FIELDS:
             ed = QLineEdit()
             same = {i[field] for i in infos}
@@ -714,6 +780,8 @@ class MainWindow(QMainWindow):
         act("Προσθήκη αρχείων", st.StandardPixmap.SP_FileIcon, self.add_files)
         act("Καθαρισμός", st.StandardPixmap.SP_DialogResetButton, self.clear)
         tb.addSeparator()
+        self.act_conn = act("Αντιστοίχιση SOR", st.StandardPixmap.SP_FileDialogContentsView, self.match_connectivity)
+        self.act_conn.setToolTip("Στοιχεία από το Connectivity Report (.xlsx) της καμπίνας: καλώδιο, ίνα, χρώμα, κασέτα")
         act("Ρυθμίσεις", st.StandardPixmap.SP_FileDialogDetailedView, self.edit_settings)
         self.act_pdf = act("Δημιουργία PDF", st.StandardPixmap.SP_DialogSaveButton, self.export, "Ctrl+P")
         tb.addSeparator()
@@ -1038,7 +1106,7 @@ class MainWindow(QMainWindow):
         select = None
         for c in self.project.sorted_cables():
             wls = c.wavelengths
-            fails = sum(1 for f in c.fibers.values() if fiber_verdict(f, c.required_for(f), th) is False)
+            fails = sum(1 for f in c.fibers.values() if fiber_verdict(f, c.required_for(f), th) in (False, "modified"))
             missing = len(c.incomplete())
             it = QTreeWidgetItem([c.name, str(len(c.fibers)), str(missing), str(fails)])
             it.setData(0, Qt.UserRole, c.name)
@@ -1100,12 +1168,12 @@ class MainWindow(QMainWindow):
         inf = float("inf")
         for r, f in enumerate(fibers):
             verdict = fiber_verdict(f, cable.required_for(f), th)
-            counts["fail"] += verdict is False
+            counts["fail"] += verdict is False or verdict == "modified"     # τα μη αυθεντικά φαίνονται και στο FAIL
             counts["missing"] += verdict == "missing"
             counts["pass"] += verdict is True
             name = SortItem(f.display, (f.number, _natural_key(f.sub), _natural_key(f.display)))
             name.setData(Qt.UserRole, r)
-            name.setData(Qt.UserRole + 1, "fail" if verdict is False else "missing" if verdict == "missing"
+            name.setData(Qt.UserRole + 1, "fail" if verdict in (False, "modified") else "missing" if verdict == "missing"
                          else "pass" if verdict is True else "none")
             self.table.setItem(r, 0, name)
             res = SortItem(VERDICT_TEXT[verdict], VERDICT_SORT[verdict])
@@ -1125,7 +1193,7 @@ class MainWindow(QMainWindow):
                             paint_verdict(x, "missing")
                         self.table.setItem(r, col + k, x)
                 else:
-                    ok = evaluate(m.sor, th)
+                    ok = "modified" if m.sor.not_original else evaluate(m.sor, th)
                     cells = [
                         (units.fmt(m.sor.length_km), m.sor.length_km),
                         (f"{m.sor.total_loss:.2f}" if m.sor.total_loss is not None else "",
@@ -1294,6 +1362,40 @@ class MainWindow(QMainWindow):
                 menu.addAction(f"Άνοιγμα θέσης: {p.name}", lambda p=p: reveal_file(p))
         return menu
 
+    # ---------- Αντιστοίχιση SOR (Connectivity Report)
+    def match_connectivity(self, path: str | None = None):
+        cable = self.current_cable
+        if cable is None:
+            QMessageBox.information(self, "Αντιστοίχιση SOR", "Φόρτωσε πρώτα τα .sor της καμπίνας και επίλεξέ την.")
+            return
+        if not path:
+            path, _ = QFileDialog.getOpenFileName(self, "Connectivity Report της καμπίνας",
+                                                  self.qs.value("lastConnDir", self.qs.value("lastDir", "", str), str),
+                                                  "Excel (*.xlsx)")
+            if not path:
+                return
+            self.qs.setValue("lastConnDir", str(Path(path).parent))
+        try:
+            conn = connectivity.read_xlsx(Path(path))
+        except connectivity.ConnectivityError as e:
+            QMessageBox.warning(self, "Αντιστοίχιση SOR", str(e))
+            return
+        if not connectivity.same_cabinet(conn.cabinet, cable.name):
+            QMessageBox.warning(self, "Αντιστοίχιση SOR",
+                                f"Το Excel είναι για την καμπίνα «{conn.cabinet}», ενώ τα επιλεγμένα .sor είναι "
+                                f"της «{cable.name}».\n\nΔεν έγινε καμία αλλαγή.")
+            return
+        result = connectivity.match(conn, cable)
+        if not result.matched:
+            QMessageBox.warning(self, "Αντιστοίχιση SOR", "Καμία μέτρηση δεν αντιστοιχεί σε θύρα του Excel.")
+            return
+        dlg = ConnectivityDialog(conn, result, self)
+        if dlg.exec():
+            for f, port in result.matched:
+                fiber_info.set_info([m.sor for m in f.measurements.values()], connectivity.values_for(conn, port))
+            self._after_info_change(f"Αντιστοίχιση SOR: {len(result.matched)} μετρήσεις πήραν στοιχεία από το "
+                                    f"{Path(path).name}. Ισχύουν και στο PDF.")
+
     # ---------- στοιχεία μέτρησης (Start/End Location, Cable ID, Fiber ID)
     def _edit_info(self, fibers: list[Fiber]):
         dlg = InfoDialog(fibers, self)
@@ -1417,6 +1519,12 @@ class MainWindow(QMainWindow):
             box = QWidget()
             bl = QVBoxLayout(box)
             bl.setContentsMargins(0, 0, 0, 0)
+            if s.not_original:                          # αρχείο που δηλώνει ότι δεν είναι αυθεντική μέτρηση
+                warn = QLabel(f"<b>MODIFIED / SIMULATED – ΔΕΝ ΕΙΝΑΙ ΑΥΘΕΝΤΙΚΗ ΜΕΤΡΗΣΗ.</b> Το αρχείο δηλώνει: "
+                              f"{html.escape(s.not_original[:300])}")
+                warn.setWordWrap(True)
+                warn.setStyleSheet(f"background:{MOD_C.name()}; color:white; padding:6px;")
+                bl.addWidget(warn)
             bl.addWidget(info)
             bl.addWidget(tbl)
             self.events_tabs.addTab(box, f"{s.wavelength} nm")
@@ -1576,7 +1684,7 @@ class MainWindow(QMainWindow):
                 return
             box = QMessageBox(self)
             box.setWindowTitle(APP_NAME)
-            problems = bool(result.excluded or result.unreadable)
+            problems = bool(result.excluded or result.unreadable or result.not_original)
             box.setIcon(QMessageBox.Warning if problems or cancelled else QMessageBox.Information)
             text = f"Δημιουργήθηκαν {len(result)} PDF στον φάκελο:\n{out_dir}"
             if cancelled:
@@ -1719,6 +1827,12 @@ def report_problems(result) -> str:
         lines.append(f"{len(result.excluded)} μετρήσεις ΔΕΝ μπήκαν στο PDF (λείπει μήκος κύματος — "
                      "μη έγκυρες χωρίς 1310 και 1550):")
         lines += [f"• {name}: λείπει {', '.join(f'{w} nm' for w in miss)}" for _c, name, miss in result.excluded]
+    if result.not_original:
+        if lines:
+            lines.append("")
+        lines.append(f"{len(result.not_original)} μετρήσεις ΔΕΝ μπήκαν στο PDF (MODIFIED / SIMULATED — "
+                     "δεν είναι αυθεντικές):")
+        lines += [f"• {name}" for _c, name in result.not_original]
     if result.unreadable:
         if lines:
             lines.append("")
