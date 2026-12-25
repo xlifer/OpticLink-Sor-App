@@ -852,16 +852,19 @@ class ReportBuilder:
                     (t["cable_id"], _val(loc.cable_id if loc else ""), _val(loc.cable_id if loc else "")),
                     (t["fiber_id"], _val(loc.fiber_id if loc else ""), _val(loc.fiber_id if loc else ""))]
         body.append(sec(t["config"]))
-        if not compact:
+        if level < 2:
+            # Ίδια διάταξη με το όργανο (ρυθμίσεις ανά λ και από κάτω αρχή / τέλος) και στο συμπαγές επίπεδο 1:
+            # αλλάζουν μόνο μεγέθη (γραμματοσειρές, γράφημα, κενά), όχι η σειρά των πληροφοριών.
             blocks = [(f"{w} nm", [(label, cfg(sors.get(w), key)) for label, key in cfg_rows]) for w in wls]
             if blocks:
                 body.append(self._side_by_side(blocks, width, fs=fs))
-            body.append(Spacer(1, 1.5 * mm))
+            body.append(Spacer(1, (1.5 if not compact else 1) * mm))
             body.append(self._side_by_side([
                 (t["start_loc"], [(r[0], r[1]) for r in loc_rows]),
                 (t["end_loc"], [(r[0], r[2]) for r in loc_rows])], width, fs=fs))
         else:
-            # συμπαγές: ένας πίνακας ρυθμίσεων (ετικέτα | 1310 | 1550) δίπλα σε έναν πίνακα θέσεων (ετικέτα | Start | End)
+            # τελευταία λύση (π.χ. 1310 + 1550 με 8 συμβάντα και μεγάλα ονόματα): ρυθμίσεις δίπλα στις θέσεις,
+            # για να χωρέσει η μέτρηση σε μία σελίδα χωρίς σμίκρυνση
             gap = 3 * mm
             half = (width - gap) / 2
             cfg_tbl = self._grid_block([""] + [f"{w} nm" for w in wls],
