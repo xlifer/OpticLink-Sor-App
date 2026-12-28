@@ -55,6 +55,8 @@ class ReportSettings:
     # Μέτρηση χωρίς 1310 ΚΑΙ 1550 δεν είναι έγκυρη και δεν μπαίνει στο PDF.
     # Μόνο ο χρήστης μπορεί να το επιτρέψει, με δική του ευθύνη.
     allow_incomplete: bool = False
+    # Ο φάκελος που ανοίγει ο χρήστης (π.χ. SCP καμπίνας) γίνεται και ο φάκελος των PDF.
+    auto_out_dir: bool = True
     thresholds: Thresholds = field(default_factory=Thresholds)
 
     def to_json(self) -> str:

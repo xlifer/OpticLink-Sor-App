@@ -332,6 +332,9 @@ class SettingsDialog(QDialog):
         theme.style_label(self.allow_incomplete, "fail", "font-weight: bold;")
         self.allow_incomplete.toggled.connect(self._confirm_incomplete)
         f1.addRow("", self.allow_incomplete)
+        self.auto_out = QCheckBox("Ο φάκελος που ανοίγω γίνεται αυτόματα και φάκελος αποθήκευσης των PDF")
+        self.auto_out.setChecked(s.auto_out_dir)
+        f1.addRow("", self.auto_out)
         lay.addWidget(g1)
 
         th = s.thresholds
@@ -433,6 +436,7 @@ class SettingsDialog(QDialog):
         s.launch_m = self.launch_m.value()
         s.signatures = self.signatures.isChecked()
         s.allow_incomplete = self.allow_incomplete.isChecked()
+        s.auto_out_dir = self.auto_out.isChecked()
         th = s.thresholds
         th.enabled = self.g2.isChecked()
         th.check_splice = self.cb_splice.isChecked()
@@ -1043,6 +1047,9 @@ class MainWindow(QMainWindow):
             if not res:
                 return
             msg = load_message(res)
+            auto = self._auto_out_dir(paths)
+            if auto:
+                msg = msg.rstrip(".") + f". Φάκελος PDF: {auto}"
             if res.other:
                 other = "Live 1625 / 1650" if not self.live else "1310 / 1550"
                 msg = msg.rstrip(".") + f", {len(res.other)} στην καρτέλα «{other}»."
@@ -1054,6 +1061,27 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage(msg.splitlines()[0], 10000)
 
         run_with_progress(self, "Φόρτωση αρχείων…", job, done)
+
+    def _auto_out_dir(self, paths: list[Path]) -> Path | None:
+        """Άνοιξε ένας φάκελος με μετρήσεις → γίνεται ο φάκελος των PDF (ρύθμιση `auto_out_dir`)."""
+        s = self.settings
+        dirs = [p for p in paths if p.is_dir()]
+        if not s.auto_out_dir or len(dirs) != 1 or len(paths) != 1:
+            return None
+        d = dirs[0].resolve()
+
+        def inside(p: Path) -> bool:
+            try:
+                p.resolve().relative_to(d)
+                return True
+            except ValueError:
+                return False
+        n = sum(1 for c in self.project.cables.values() for f in c.fibers.values()
+                if any(inside(p) for p in f.paths))
+        if not n:
+            return None
+        self.qs.setValue("outDir", str(dirs[0]))
+        return dirs[0]
 
     def _saved_level(self) -> int | None:
         v = int(self.qs.value(f"{self._k}groupLevel", 0) or 0)
