@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import html
+from dataclasses import dataclass, field
 import os
 import subprocess
 import sys
@@ -732,6 +733,18 @@ class ExportDialog(QDialog):
 WORKSPACES = (("standard", "1310 / 1550"), ("live", "Live 1625 / 1650"))
 
 
+@dataclass
+class FolderTab:
+    """Καρτέλα φακέλου: τα δικά της αρχεία (έργο) και η κατάσταση προβολής της."""
+    key: Path
+    project: Project
+    cable: str | None = None
+    fiber: str | None = None
+    filter: str = "all"
+    sort: tuple = (0, Qt.AscendingOrder)
+    removed: list = field(default_factory=list)
+
+
 class MainWindow(QMainWindow):
     """Χώρος εργασίας: «standard» (1310/1550) ή «live» (1625/1650, με splitters, χωρίς γράφημα).
 
@@ -739,7 +752,7 @@ class MainWindow(QMainWindow):
     καρτέλες του AppWindow. Αρχεία του άλλου τύπου στέλνονται στην άλλη καρτέλα.
     """
 
-    filesForOther = Signal(list)        # αρχεία που ανήκουν στον άλλο χώρο εργασίας
+    filesForOther = Signal(object, list)   # (φάκελος της καρτέλας, αρχεία) που ανήκουν στον άλλο χώρο εργασίας
     settingsChanged = Signal()          # οι ρυθμίσεις αναφοράς είναι κοινές
 
     def __init__(self, mode: str = "standard", embedded: bool = False):
@@ -766,6 +779,8 @@ class MainWindow(QMainWindow):
         self._want_fiber: str | None = None     # μέτρηση που ξαναεπιλέγεται μετά από ανανέωση
         self._sort = (0, Qt.AscendingOrder)
         self._current_sors: list = []            # μετρήσεις της επιλεγμένης ίνας (για το Link map)
+        self._folders: list[FolderTab] = []      # καρτέλες φακέλων, με τη σειρά της μπάρας
+        self._active = -1                        # δείκτης της ενεργής καρτέλας στο _folders
 
         tb = self.addToolBar("main")
         tb.setMovable(False)
@@ -932,10 +947,24 @@ class MainWindow(QMainWindow):
         self.top_split.splitterMoved.connect(lambda *_: self._sync_cables_action())
         self._cables_width = 520
 
+        # Καρτέλες φακέλων: πάνω αριστερά, κάτω από τη γραμμή εργαλείων. Κάθε φάκελος έχει δικό του έργο.
+        self.folder_bar = QTabBar()
+        self.folder_bar.setDocumentMode(True)
+        self.folder_bar.setTabsClosable(True)
+        self.folder_bar.setMovable(True)
+        self.folder_bar.setExpanding(False)
+        self.folder_bar.setElideMode(Qt.ElideNone)
+        self.folder_bar.setUsesScrollButtons(True)
+        self.folder_bar.currentChanged.connect(self._folder_switched)
+        self.folder_bar.tabCloseRequested.connect(self.close_folder_tab)
+        self.folder_bar.tabMoved.connect(self._folder_moved)
+        self.folder_bar.hide()
+
         central = QWidget()
         vl = QVBoxLayout(central)
         vl.setContentsMargins(0, 0, 0, 0)
         vl.setSpacing(0)
+        vl.addWidget(self.folder_bar, 0, Qt.AlignLeft)
         vl.addWidget(self.outer_split, 1)
         self.setCentralWidget(central)
         if self.live:                   # live μετρήσεις: δεν υπάρχει γράφημα dB / απόσταση
@@ -1025,7 +1054,22 @@ class MainWindow(QMainWindow):
     def dropEvent(self, e):
         self.load_paths([Path(u.toLocalFile()) for u in e.mimeData().urls() if u.isLocalFile()])
 
-    def load_paths(self, paths: list[Path]):
+    def load_paths(self, paths: list[Path], folder: Path | None = None):
+        """Φόρτωση. Ένας φάκελος ανοίγει στη δική του καρτέλα (ή ενεργοποιεί την υπάρχουσα).
+
+        Αρχεία πηγαίνουν στην ενεργή καρτέλα (ή στην καρτέλα `folder`, π.χ. από τον άλλο χώρο εργασίας).
+        """
+        paths = [Path(p) for p in paths]
+        if not paths:
+            return
+        if folder is None and len(paths) == 1 and paths[0].is_dir():
+            folder = paths[0]
+        if folder is None and not self._folders:
+            first = paths[0]
+            folder = first if first.is_dir() else first.parent
+        if folder is not None:
+            self.open_folder_tab(folder)
+        key = self._folders[self._active].key if self._active >= 0 else None
         project = self.project
 
         def job(w: Worker):
@@ -1053,7 +1097,7 @@ class MainWindow(QMainWindow):
             if res.other:
                 other = "Live 1625 / 1650" if not self.live else "1310 / 1550"
                 msg = msg.rstrip(".") + f", {len(res.other)} στην καρτέλα «{other}»."
-                self.filesForOther.emit(list(res.other))
+                self.filesForOther.emit(key, list(res.other))
             if res.failed:
                 msg += f"\n\n{len(res.failed)} αρχεία δεν διαβάστηκαν (θα ξαναδοκιμαστούν στην επόμενη φόρτωση):\n" \
                     + "\n".join(f"• {p.name}: {e}" for p, e in res.failed[:15])
@@ -1061,6 +1105,84 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage(msg.splitlines()[0], 10000)
 
         run_with_progress(self, "Φόρτωση αρχείων…", job, done)
+
+    # ---------- καρτέλες φακέλων
+    def _folder_index(self, key: Path) -> int | None:
+        return next((i for i, t in enumerate(self._folders) if t.key == key), None)
+
+    def open_folder_tab(self, folder: Path) -> int:
+        """Ενεργοποιεί την καρτέλα του φακέλου· αν δεν υπάρχει, τη δημιουργεί (με κενό έργο)."""
+        key = Path(folder).resolve()
+        i = self._folder_index(key)
+        if i is None:
+            self._folders.append(FolderTab(key, Project(group_level=self._saved_level(), live=self.live)))
+            i = len(self._folders) - 1
+            self.folder_bar.blockSignals(True)
+            self.folder_bar.addTab(key.name or str(key))
+            self.folder_bar.setTabToolTip(i, str(key))
+            self.folder_bar.blockSignals(False)
+            self.folder_bar.show()
+        self._activate_folder(i)
+        return i
+
+    def _save_folder_state(self):
+        if 0 <= self._active < len(self._folders):
+            t = self._folders[self._active]
+            cur = self._current_fiber()
+            t.project, t.removed = self.project, self._removed
+            t.cable = self.current_cable.name if self.current_cable else None
+            t.fiber = cur.display if cur else None
+            t.filter, t.sort = self._filter, self._sort
+
+    def _activate_folder(self, i: int):
+        if i == self._active and self.folder_bar.currentIndex() == i:
+            return
+        self._save_folder_state()
+        self._active = i
+        self.folder_bar.blockSignals(True)
+        self.folder_bar.setCurrentIndex(i)
+        self.folder_bar.blockSignals(False)
+        t = self._folders[i]
+        self.project, self._removed = t.project, t.removed
+        self.current_cable = t.project.cables.get(t.cable) if t.cable else None
+        self._want_fiber = t.fiber or ""           # "" = όχι η επιλογή της προηγούμενης καρτέλας
+        self._filter, self._sort = t.filter, t.sort
+        self.filter_buttons[t.filter].setChecked(True)
+        if self.settings.auto_out_dir and t.project.cables:
+            self.qs.setValue("outDir", str(t.key))          # το PDF πηγαίνει στον φάκελο της ενεργής καρτέλας
+        self._refresh()
+
+    def _folder_switched(self, i: int):
+        if 0 <= i < len(self._folders):
+            self._activate_folder(i)
+
+    def _folder_moved(self, frm: int, to: int):
+        self._folders.insert(to, self._folders.pop(frm))
+        self._active = self.folder_bar.currentIndex()
+
+    def close_folder_tab(self, i: int):
+        """Κλείνει μόνο αυτή την καρτέλα· οι άλλες μένουν όπως είναι."""
+        if not 0 <= i < len(self._folders):
+            return
+        closing_active = i == self._active
+        if not closing_active:
+            self._save_folder_state()
+        self._folders.pop(i)
+        self.folder_bar.blockSignals(True)
+        self.folder_bar.removeTab(i)
+        self.folder_bar.blockSignals(False)
+        if not self._folders:
+            self._active = -1
+            self.folder_bar.hide()
+            self.project = Project(group_level=self._saved_level(), live=self.live)
+            self.current_cable, self._removed, self._want_fiber = None, [], None
+            self._refresh()
+            return
+        if closing_active:
+            self._active = -1                    # τίποτα για αποθήκευση: η καρτέλα έκλεισε
+            self._activate_folder(min(i, len(self._folders) - 1))
+        else:
+            self._active = self.folder_bar.currentIndex()
 
     def _auto_out_dir(self, paths: list[Path]) -> Path | None:
         """Άνοιξε ένας φάκελος με μετρήσεις → γίνεται ο φάκελος των PDF (ρύθμιση `auto_out_dir`)."""
@@ -1779,7 +1901,7 @@ class AppWindow(QMainWindow):
         self.workspaces: dict[str, MainWindow] = {}
         for mode, title in WORKSPACES:
             ws = MainWindow(mode, embedded=True)
-            ws.filesForOther.connect(lambda files, m=mode: self._route(m, files))
+            ws.filesForOther.connect(lambda folder, files, m=mode: self._route(m, folder, files))
             ws.settingsChanged.connect(lambda m=mode: self._settings_changed(m))
             self.workspaces[mode] = ws
             self.tabs.addTab(ws, title)
@@ -1802,10 +1924,10 @@ class AppWindow(QMainWindow):
         """Φόρτωση: πηγαίνει στην τρέχουσα καρτέλα· ό,τι είναι του άλλου τύπου περνά στην άλλη."""
         self.current().load_paths(paths)
 
-    def _route(self, from_mode: str, files: list):
+    def _route(self, from_mode: str, folder, files: list):
         target = "live" if from_mode == "standard" else "standard"
         ws = self.workspaces[target]
-        ws.load_paths([Path(f) for f in files])
+        ws.load_paths([Path(f) for f in files], folder=folder)     # στην καρτέλα του ίδιου φακέλου
         src = self.workspaces[from_mode]
         if not src.project.cables:              # η τρέχουσα δεν πήρε τίποτα: δείξε εκεί που πήγαν
             self.tabs.setCurrentWidget(ws)
