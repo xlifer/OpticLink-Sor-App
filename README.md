@@ -109,14 +109,26 @@ pytest                                        # tests
 python -m otdr_report.synthetic out --fibers 300 --launch 100.8   # δοκιμαστικά .sor
 ```
 
-Build σε Windows:
+Portable σε Windows, τοπικά (καθημερινά builds, χωρίς GitHub):
+
+```powershell
+.\build.ps1              # tests + incremental build + selftest + ZIP
+.\build.ps1 -SkipTests   # χωρίς pytest (ο selftest του exe τρέχει πάντα)
+.\build.ps1 -Clean       # καθαρό build, μόνο αν χρειαστεί
+```
+
+Η πρώτη φορά φτιάχνει το μόνιμο περιβάλλον `.venv-build` και εγκαθιστά τα dependencies.
+Ξαναεγκαθίστανται μόνο όταν αλλάξουν τα `requirements*.txt` (τότε γίνεται και καθαρό build).
+Το cache του PyInstaller μένει στο `build\portable`. Το αποτέλεσμα είναι `dist-local\GrandwayBatchReport-<έκδοση>.zip`.
+
+Installer σε Windows:
 
 ```bat
 pyinstaller --noconfirm GrandwayBatchReport.spec
 "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" /DAppVersion=3.6.3 installer\setup.iss
 ```
 
-Το workflow `.github/workflows/build-windows.yml` τα κάνει αυτόματα σε κάθε push:
+Το workflow `.github/workflows/build-windows.yml` (version control και επίσημα releases) τα κάνει σε κάθε push:
 τρέχει τα tests, φτιάχνει το exe, ελέγχει το exe με `--selftest` και βγάζει το Setup.
 Για νέα έκδοση: άλλαξε το `otdr_report/__version__` και κάνε push ένα tag, π.χ. `v1.0.1`.
 

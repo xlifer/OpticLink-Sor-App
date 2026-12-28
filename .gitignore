@@ -5,3 +5,5 @@ dist/
 *.part.pdf
 .pytest_cache/
 dist-portable/
+.venv-build/
+dist-local/
